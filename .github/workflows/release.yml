@@ -97,7 +97,10 @@ jobs:
       - name: Install frontend dependencies
         working-directory: multi-rs-desktop
         run: pnpm install --frozen-lockfile
-      - name: Prepare notarization key
+      - name: Set up signing and notarization
+        # Tauri imports the certificate into a temporary keychain, signs with
+        # the hardened runtime and notarizes when these variables exist. They
+        # must stay unset (not empty) for an unsigned build, hence this step.
         if: needs.version.outputs.signed == 'true'
         env:
           APPLE_NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY }}
@@ -107,17 +110,16 @@ jobs:
           key_path="$RUNNER_TEMP/AuthKey_${APPLE_NOTARY_KEY_ID}.p8"
           printf '%s' "$APPLE_NOTARY_KEY" > "$key_path"
           chmod 600 "$key_path"
-          echo "APPLE_API_KEY_PATH=$key_path" >> "$GITHUB_ENV"
+          {
+            echo "APPLE_CERTIFICATE=${{ secrets.APPLE_DEVELOPER_ID_APPLICATION_CERT_BASE64 }}"
+            echo "APPLE_CERTIFICATE_PASSWORD=${{ secrets.APPLE_DEVELOPER_ID_APPLICATION_CERT_PASSWORD }}"
+            echo "APPLE_SIGNING_IDENTITY=${{ secrets.APPLE_CODESIGN_IDENTITY }}"
+            echo "APPLE_API_KEY=${APPLE_NOTARY_KEY_ID}"
+            echo "APPLE_API_ISSUER=${{ secrets.APPLE_NOTARY_ISSUER_ID }}"
+            echo "APPLE_API_KEY_PATH=${key_path}"
+          } >> "$GITHUB_ENV"
       - name: Build the DMG
         working-directory: multi-rs-desktop
-        env:
-          # Tauri imports the certificate into a temporary keychain, signs
-          # with the hardened runtime and notarizes when these are set.
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_DEVELOPER_ID_APPLICATION_CERT_BASE64 }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_APPLICATION_CERT_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_CODESIGN_IDENTITY }}
-          APPLE_API_KEY: ${{ secrets.APPLE_NOTARY_KEY_ID }}
-          APPLE_API_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
         run: |
           set -euo pipefail
           pnpm tauri build --target "${{ matrix.target }}" --bundles app,dmg
