@@ -1,0 +1,157 @@
+name: Release
+
+# Builds Multi Desktop DMGs for Apple Silicon and Intel on every push to main
+# and on manual dispatch. The version is the one in src-tauri/tauri.conf.json
+# (keep package.json and src-tauri/Cargo.toml in step); a version that is
+# already tagged is skipped, so bumping it is what cuts a release.
+#
+# A pre-release version such as 5.0.0-beta.1 is published as a GitHub
+# pre-release and under the `mac-beta` prefix of the release bucket with the
+# `Multi-Desktop-beta-<arch>.dmg` alias; a stable version goes to `mac` with
+# the `Multi-Desktop-latest-<arch>.dmg` alias. Those aliases are the download
+# links on multi.bighelp.ai. See scripts/publish-release.sh.
+#
+# Signing and notarization use these repository secrets (the same names the
+# retired Electron app used): APPLE_DEVELOPER_ID_APPLICATION_CERT_BASE64,
+# APPLE_DEVELOPER_ID_APPLICATION_CERT_PASSWORD, APPLE_CODESIGN_IDENTITY,
+# APPLE_NOTARY_KEY, APPLE_NOTARY_KEY_ID and APPLE_NOTARY_ISSUER_ID. Publishing
+# uses AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and AWS_REGION. Without the
+# certificate the DMGs are built unsigned and kept only as workflow artifacts;
+# nothing unsigned is ever published.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.version.outputs.publish }}
+      version: ${{ steps.version.outputs.version }}
+      signed: ${{ steps.version.outputs.signed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Decide whether this version is released
+        id: version
+        env:
+          HAS_CERTIFICATE: ${{ secrets.APPLE_DEVELOPER_ID_APPLICATION_CERT_BASE64 != '' }}
+        run: |
+          set -euo pipefail
+          git fetch --tags --force
+          version="$(jq -r .version src-tauri/tauri.conf.json)"
+          if git rev-parse -q --verify "refs/tags/v${version}" >/dev/null; then
+            echo "v${version} is already released; nothing to do."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "Building $version (signed: $HAS_CERTIFICATE)"
+          {
+            echo "publish=true"
+            echo "version=$version"
+            echo "signed=$HAS_CERTIFICATE"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    if: needs.version.outputs.publish == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            arch: arm64
+          - target: x86_64-apple-darwin
+            arch: x64
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: multi-rs-desktop
+      - name: Check out multi-rs (multi-core path dependency)
+        uses: actions/checkout@v4
+        with:
+          repository: montaguegabe/multi-rs
+          path: multi-rs
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: multi-rs-desktop/pnpm-lock.yaml
+      - name: Install frontend dependencies
+        working-directory: multi-rs-desktop
+        run: pnpm install --frozen-lockfile
+      - name: Prepare notarization key
+        if: needs.version.outputs.signed == 'true'
+        env:
+          APPLE_NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+        run: |
+          set -euo pipefail
+          key_path="$RUNNER_TEMP/AuthKey_${APPLE_NOTARY_KEY_ID}.p8"
+          printf '%s' "$APPLE_NOTARY_KEY" > "$key_path"
+          chmod 600 "$key_path"
+          echo "APPLE_API_KEY_PATH=$key_path" >> "$GITHUB_ENV"
+      - name: Build the DMG
+        working-directory: multi-rs-desktop
+        env:
+          # Tauri imports the certificate into a temporary keychain, signs
+          # with the hardened runtime and notarizes when these are set.
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_DEVELOPER_ID_APPLICATION_CERT_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_APPLICATION_CERT_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_CODESIGN_IDENTITY }}
+          APPLE_API_KEY: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          pnpm tauri build --target "${{ matrix.target }}" --bundles app,dmg
+          bundle="src-tauri/target/${{ matrix.target }}/release/bundle"
+          mkdir -p dist
+          mv "$bundle"/dmg/*.dmg "dist/Multi-Desktop-${{ needs.version.outputs.version }}-${{ matrix.arch }}.dmg"
+          tar -C "$bundle/macos" -czf "dist/Multi-Desktop-${{ needs.version.outputs.version }}-${{ matrix.arch }}.app.tgz" "Multi Desktop.app"
+          ls -l dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.arch }}
+          path: multi-rs-desktop/dist
+          if-no-files-found: error
+
+  publish:
+    needs: [version, build]
+    if: needs.version.outputs.signed == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Upload the DMGs and create the GitHub release
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ secrets.AWS_REGION }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          scripts/publish-release.sh "${{ needs.version.outputs.version }}" dist/*.dmg

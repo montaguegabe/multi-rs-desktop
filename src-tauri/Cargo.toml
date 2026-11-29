@@ -1,6 +1,6 @@
 [package]
 name = "multi-rs-desktop"
-version = "0.1.0"
+version = "5.0.0-beta.1"
 description = "Multi Desktop: git dashboard and commit tool for multi workspaces"
 authors = ["Gabe Montague"]
 edition = "2024"
