@@ -124,14 +124,15 @@ jobs:
           set -euo pipefail
           pnpm tauri build --target "${{ matrix.target }}" --bundles app,dmg
           bundle="src-tauri/target/${{ matrix.target }}/release/bundle"
-          mkdir -p dist
-          mv "$bundle"/dmg/*.dmg "dist/Multi-Desktop-${{ needs.version.outputs.version }}-${{ matrix.arch }}.dmg"
-          tar -C "$bundle/macos" -czf "dist/Multi-Desktop-${{ needs.version.outputs.version }}-${{ matrix.arch }}.app.tgz" "Multi Desktop.app"
-          ls -l dist
+          # Not dist/, which is the Vite output that the app bundles.
+          mkdir -p release
+          mv "$bundle"/dmg/*.dmg "release/Multi-Desktop-${{ needs.version.outputs.version }}-${{ matrix.arch }}.dmg"
+          tar -C "$bundle/macos" -czf "release/Multi-Desktop-${{ needs.version.outputs.version }}-${{ matrix.arch }}.app.tgz" "Multi Desktop.app"
+          ls -l release
       - uses: actions/upload-artifact@v4
         with:
           name: macos-${{ matrix.arch }}
-          path: multi-rs-desktop/dist
+          path: multi-rs-desktop/release
           if-no-files-found: error
 
   publish:
@@ -144,7 +145,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
-          path: dist
+          path: release
           merge-multiple: true
       - name: Upload the DMGs and create the GitHub release
         env:
@@ -156,4 +157,4 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          scripts/publish-release.sh "${{ needs.version.outputs.version }}" dist/*.dmg
+          scripts/publish-release.sh "${{ needs.version.outputs.version }}" release/*.dmg
