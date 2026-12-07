@@ -9,6 +9,7 @@ mod paths;
 mod projects;
 mod store;
 mod tasks;
+mod updater;
 mod window;
 
 use tauri::RunEvent;
@@ -24,6 +25,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri_plugin_log::Builder::new()
                 .level(log::LevelFilter::Info)
@@ -47,6 +49,7 @@ pub fn run() {
             app.deep_link().on_open_url(move |event| {
                 deep_link::handle_urls(&link_handle, event.urls().as_slice());
             });
+            tauri::async_runtime::spawn(updater::check_and_offer(handle.clone()));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

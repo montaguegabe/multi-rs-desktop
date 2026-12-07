@@ -1,6 +1,6 @@
 [package]
 name = "multi-rs-desktop"
-version = "5.0.0"
+version = "5.1.0"
 description = "Multi Desktop: git dashboard and commit tool for multi workspaces"
 authors = ["Gabe Montague"]
 edition = "2024"
@@ -32,6 +32,7 @@ log = "0.4"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 percent-encoding = "2"
 url = "2"
+tauri-plugin-updater = "2"
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

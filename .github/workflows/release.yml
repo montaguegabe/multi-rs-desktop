@@ -9,7 +9,9 @@ name: Release
 # pre-release and under the `mac-beta` prefix of the release bucket with the
 # `Multi-Desktop-beta-<arch>.dmg` alias; a stable version goes to `mac` with
 # the `Multi-Desktop-latest-<arch>.dmg` alias. Those aliases are the download
-# links on multi.bighelp.ai. See scripts/publish-release.sh.
+# links on multi.bighelp.ai. Each publish also uploads the signed updater
+# archives and writes `latest.json`, which installed apps poll on launch (see
+# src-tauri/src/updater.rs). See scripts/publish-release.sh.
 #
 # Signing and notarization use these repository secrets (the same names the
 # retired Electron app used): APPLE_DEVELOPER_ID_APPLICATION_CERT_BASE64,
@@ -17,7 +19,9 @@ name: Release
 # APPLE_NOTARY_KEY, APPLE_NOTARY_KEY_ID and APPLE_NOTARY_ISSUER_ID. Publishing
 # uses AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and AWS_REGION. Without the
 # certificate the DMGs are built unsigned and kept only as workflow artifacts;
-# nothing unsigned is ever published.
+# nothing unsigned is ever published. The updater archives are signed with
+# TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD, whose
+# public key is in src-tauri/tauri.conf.json.
 
 on:
   push:
@@ -118,16 +122,21 @@ jobs:
             echo "APPLE_API_ISSUER=${{ secrets.APPLE_NOTARY_ISSUER_ID }}"
             echo "APPLE_API_KEY_PATH=${key_path}"
           } >> "$GITHUB_ENV"
-      - name: Build the DMG
+      - name: Build the DMG and the updater archive
         working-directory: multi-rs-desktop
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           pnpm tauri build --target "${{ matrix.target }}" --bundles app,dmg
           bundle="src-tauri/target/${{ matrix.target }}/release/bundle"
+          name="Multi-Desktop-${{ needs.version.outputs.version }}-${{ matrix.arch }}"
           # Not dist/, which is the Vite output that the app bundles.
           mkdir -p release
-          mv "$bundle"/dmg/*.dmg "release/Multi-Desktop-${{ needs.version.outputs.version }}-${{ matrix.arch }}.dmg"
-          tar -C "$bundle/macos" -czf "release/Multi-Desktop-${{ needs.version.outputs.version }}-${{ matrix.arch }}.app.tgz" "Multi Desktop.app"
+          mv "$bundle"/dmg/*.dmg "release/$name.dmg"
+          mv "$bundle"/macos/*.app.tar.gz "release/$name.app.tar.gz"
+          mv "$bundle"/macos/*.app.tar.gz.sig "release/$name.app.tar.gz.sig"
           ls -l release
       - uses: actions/upload-artifact@v4
         with:
@@ -157,4 +166,4 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          scripts/publish-release.sh "${{ needs.version.outputs.version }}" release/*.dmg
+          scripts/publish-release.sh "${{ needs.version.outputs.version }}" release
