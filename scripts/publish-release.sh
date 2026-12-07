@@ -61,4 +61,4 @@ if ! git rev-parse -q --verify "refs/tags/${tag}" >/dev/null; then
   git tag -a "$tag" -m "Release $tag"
 fi
 git push origin "refs/tags/${tag}"
-gh release create "$tag" "$@" --title "$tag" --generate-notes "${release_flags[@]}"
+gh release create "$tag" "$@" --title "$tag" --generate-notes ${release_flags[@]+"${release_flags[@]}"}
