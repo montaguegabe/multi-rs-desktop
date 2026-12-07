@@ -52,10 +52,12 @@ content_type() {
 
 upload() {
   local file="$1" key="$2" cache_control="$3"
+  # Only the URL goes to stdout: callers capture it for latest.json.
   aws s3 cp "$file" "s3://${bucket}/${prefix}/${key}" \
     --acl public-read \
     --content-type "$(content_type "$key")" \
-    --cache-control "$cache_control"
+    --cache-control "$cache_control" \
+    --only-show-errors
   curl --fail --head --silent --show-error "${base_url}/${key}" >/dev/null
   echo "${base_url}/${key}"
 }
