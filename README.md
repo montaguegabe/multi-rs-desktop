@@ -15,7 +15,7 @@ This is the Tauri 2 + React implementation that replaces the Electron `multi-des
 
 ## Development
 
-Prerequisites: Rust (stable), Node 20+, pnpm, and the Tauri 2 system dependencies for your platform. The `multi-rs` repo must be checked out as a sibling directory (the multi workspace does this for you) because `src-tauri/Cargo.toml` depends on `../../multi-rs/crates/multi-core`.
+Prerequisites: Rust (stable), Node 20+, pnpm, and the Tauri 2 system dependencies for your platform. `src-tauri/Cargo.toml` depends on the published `multi-core` crate; to build against unreleased core changes from a sibling `multi-rs` checkout, add a temporary `[patch.crates-io] multi-core = { path = "../../multi-rs/crates/multi-core" }` section and do not commit it.
 
 ```bash
 pnpm install

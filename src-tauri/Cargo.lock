@@ -2427,6 +2427,8 @@ dependencies = [
 [[package]]
 name = "multi-core"
 version = "4.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e3c194a2aea21dc930fcc574662ac78608105fe69efd459a61f31a74fb28d73b"
 dependencies = [
  "chrono",
  "dirs 6.0.0",

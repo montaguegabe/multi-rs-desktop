@@ -12,11 +12,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: multi-rs-desktop
-      - name: Check out multi-rs (multi-core path dependency)
-        uses: actions/checkout@v4
-        with:
-          repository: montaguegabe/multi-rs
-          path: multi-rs
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
