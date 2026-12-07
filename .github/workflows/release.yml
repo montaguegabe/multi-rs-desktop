@@ -138,6 +138,17 @@ jobs:
           mv "$bundle"/macos/*.app.tar.gz "release/$name.app.tar.gz"
           mv "$bundle"/macos/*.app.tar.gz.sig "release/$name.app.tar.gz.sig"
           ls -l release
+      - name: Notarize and staple the DMG
+        # Tauri notarizes the .app it bundles but not the DMG around it. A
+        # notarized, stapled DMG passes Gatekeeper even offline.
+        if: needs.version.outputs.signed == 'true'
+        working-directory: multi-rs-desktop
+        run: |
+          set -euo pipefail
+          dmg="release/Multi-Desktop-${{ needs.version.outputs.version }}-${{ matrix.arch }}.dmg"
+          xcrun notarytool submit "$dmg" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" --wait
+          xcrun stapler staple "$dmg"
+          spctl -a -t open --context context:primary-signature -v "$dmg"
       - uses: actions/upload-artifact@v4
         with:
           name: macos-${{ matrix.arch }}
