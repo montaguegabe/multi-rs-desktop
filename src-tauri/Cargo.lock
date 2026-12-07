@@ -2359,7 +2359,7 @@ dependencies = [
 
 [[package]]
 name = "multi-core"
-version = "4.0.0-beta.1"
+version = "4.0.0"
 dependencies = [
  "chrono",
  "dirs 6.0.0",
@@ -2375,7 +2375,7 @@ dependencies = [
 
 [[package]]
 name = "multi-rs-desktop"
-version = "5.0.0-beta.1"
+version = "5.0.0"
 dependencies = [
  "log",
  "multi-core",
